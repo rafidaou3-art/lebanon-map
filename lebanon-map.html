@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Lebanon — Interactive Candidates Map</title>
+<style>
+  :root{
+    --bg:#f6f8fb;
+    --card:#fff;
+    --fill:#d9e2ef;
+    --stroke:#1f2937;
+    --hover:#2b90f0;
+    --accent:#ff7a59;
+    --tooltip-bg: rgba(17,17,17,0.95);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font-family:Inter, Roboto, Arial;background:var(--bg);color:#071022}
+  .wrap{max-width:1050px;margin:20px auto;padding:18px}
+  header{display:flex;align-items:center;gap:14px;margin-bottom:8px;flex-wrap:wrap}
+  h1{font-size:20px;margin:0}
+  p.lead{margin:0;color:#334155;font-size:14px}
+  .card{background:var(--card);border-radius:10px;padding:12px;box-shadow:0 8px 20px rgba(15,23,42,0.06);position:relative}
+  .map-area{display:flex;gap:18px;align-items:flex-start}
+  #svg-wrap{flex:1;min-width:320px}
+  #svg-wrap svg{width:100%;height:auto;display:block}
+  /* region styles */
+  .region{fill:var(--fill);stroke:var(--stroke);stroke-width:0.9;cursor:pointer;transition:all .18s ease;transform-origin:center center}
+  .region:hover{fill:var(--hover);filter:drop-shadow(0 8px 22px rgba(43,144,240,0.16));transform:scale(1.01)}
+  .region.selected{fill:var(--accent) !important; color:#fff}
+  /* labels */
+  .label{font-size:12px;fill:#071022;pointer-events:none}
+  /* tooltip */
+  #tooltip{position:fixed;display:none;pointer-events:none;background:var(--tooltip-bg);color:#fff;padding:10px 12px;border-radius:8px;font-size:13px;z-index:60;box-shadow:0 10px 30px rgba(2,6,23,0.35);max-width:260px}
+  #tooltip b{display:block;margin-bottom:6px}
+  /* list on right */
+  .sidebar{width:320px;min-width:220px}
+  .district-list{display:grid;grid-template-columns:1fr 64px;gap:8px;align-items:center}
+  .district-item{padding:8px;border-radius:8px;background:#f8fafc;border:1px solid rgba(15,23,42,0.03);display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .district-item button{background:transparent;border:0;color:#2563eb;cursor:pointer;text-decoration:underline;padding:4px}
+  @media (max-width:900px){
+    .map-area{flex-direction:column}
+    .sidebar{width:100%}
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Lebanon — Candidates by district</h1>
+      <p class="lead">Hover a region to see the candidate count. Click to open that district’s page (opens in new tab).</p>
+    </header>
+
+    <div class="card">
+      <div class="map-area">
+        <div id="svg-wrap" aria-hidden="false">
+          <!-- Simplified stylised SVG with 8 regions roughly placed north→south -->
+          <svg viewBox="0 0 400 900" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Simplified map of Lebanon with clickable regions">
+            <!-- North (top) -->
+            <path id="region-north" class="region" data-qname="North" d="M60 20 L340 20 L340 130 L60 130 Z" />
+            <text x="200" y="78" class="label" text-anchor="middle">North</text>
+
+            <!-- Akkar (upper-north) -->
+            <path id="region-akkar" class="region" data-qname="Akkar" d="M60 140 L340 140 L340 230 L60 230 Z" />
+            <text x="200" y="182" class="label" text-anchor="middle">Akkar</text>
+
+            <!-- Trip / Bekaa / Baalbek (center) -->
+            <path id="region-bekaa" class="region" data-qname="Bekaa" d="M50 250 L350 250 L350 390 L50 390 Z" />
+            <text x="200" y="320" class="label" text-anchor="middle">Bekaa</text>
+
+            <!-- Baalbek-El Hermel (right-middle) -->
+            <path id="region-baalbek" class="region" data-qname="Baalbek-El Hermel" d="M210 260 L380 260 L380 420 L210 420 Z" style="opacity:0.95"/>
+            <text x="295" y="340" class="label" text-anchor="middle">Baalbek-El Hermel</text>
+
+            <!-- Mount Lebanon (west central) -->
+            <path id="region-mount" class="region" data-qname="Mount Lebanon" d="M60 400 L240 400 L240 540 L60 540 Z" />
+            <text x="150" y="470" class="label" text-anchor="middle">Mount Lebanon</text>
+
+            <!-- Beirut (coastal center) -->
+            <path id="region-beirut" class="region" data-qname="Beirut" d="M250 420 L370 420 L370 500 L250 500 Z" />
+            <text x="310" y="456" class="label" text-anchor="middle">Beirut</text>
+
+            <!-- El Nabatieh (south-center) -->
+            <path id="region-nabatieh" class="region" data-qname="El Nabatieh" d="M60 560 L240 560 L240 680 L60 680 Z" />
+            <text x="150" y="620" class="label" text-anchor="middle">El Nabatieh</text>
+
+            <!-- South (bottom) -->
+            <path id="region-south" class="region" data-qname="South" d="M60 700 L370 700 L370 860 L60 860 Z" />
+            <text x="215" y="780" class="label" text-anchor="middle">South</text>
+          </svg>
+        </div>
+
+        <div class="sidebar" aria-hidden="false">
+          <h3 style="margin:0 0 8px 0">District quick links</h3>
+          <div class="district-list" id="district-list">
+            <!-- list populated by JS -->
+          </div>
+        </div>
+      </div>
+
+      <div id="tooltip" role="tooltip" aria-hidden="true"></div>
+    </div>
+  </div>
+
+<script>
+/* Data you provided (district name -> candidates and link)
+   I used your exact values and links. Clicking opens in a new tab.
+*/
+const districtData = {
+  "Akkar": { candidates: 66, link: "https://sites.google.com/view/letsvotelb/candidates/akkar?authuser=0" },
+  "Beirut": { candidates: 59, link: "https://sites.google.com/view/letsvotelb/candidates/beirut?authuser=0" },
+  "North": { candidates: 90, link: "https://sites.google.com/view/letsvotelb/candidates/north?authuser=0" },
+  "Baalbek-El Hermel": { candidates: 48, link: "https://sites.google.com/view/letsvotelb/candidates/baalbek-el-hermel?authuser=0" },
+  "Bekaa": { candidates: 105, link: "https://sites.google.com/view/letsvotelb/candidates/bekaa?authuser=0" },
+  "El Nabatieh": { candidates: 14, link: "https://sites.google.com/view/letsvotelb/candidates/el-nabatieh?authuser=0" },
+  "Mount Lebanon": { candidates: 207, link: "https://sites.google.com/view/letsvotelb/candidates/mount-lebanon?authuser=0" },
+  "South": { candidates: 56, link: "https://sites.google.com/view/letsvotelb/candidates/south?authuser=0" }
+};
+
+/* Helper: safe text */
+function esc(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;', "'":'&#39;'}[c])); }
+
+/* Wire up tooltip + click behavior */
+const tooltip = document.getElementById('tooltip');
+const svgWrap = document.getElementById('svg-wrap');
+const regionEls = Array.from(svgWrap.querySelectorAll('.region'));
+const districtList = document.getElementById('district-list');
+
+function showTooltip(x,y,html){
+  tooltip.innerHTML = html;
+  tooltip.style.display = 'block';
+  const pad = 12;
+  // position but avoid leaving viewport
+  const vw = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
+  const vh = Math.max(document.documentElement.clientHeight || 0, window.innerHeight || 0);
+  let left = x + 14;
+  let top = y + 14;
+  // if near right edge, position leftwards
+  if (left + 280 > vw) left = x - 14 - 260;
+  if (top + 120 > vh) top = y - 14 - 100;
+  tooltip.style.left = left + 'px';
+  tooltip.style.top = top + 'px';
+  tooltip.setAttribute('aria-hidden','false');
+}
+
+function hideTooltip(){
+  tooltip.style.display = 'none';
+  tooltip.setAttribute('aria-hidden','true');
+}
+
+/* Attach events */
+regionEls.forEach(el => {
+  const qname = el.getAttribute('data-qname');
+  const data = districtData[qname] || {candidates:'—', link: null};
+
+  // mouse
+  el.addEventListener('mousemove', (ev) => {
+    const html = `<b>${esc(qname)}</b>Candidates: <strong>${esc(String(data.candidates))}</strong>`;
+    showTooltip(ev.clientX, ev.clientY, html);
+  });
+  el.addEventListener('mouseenter', () => {
+    el.classList.add('hover');
+  });
+  el.addEventListener('mouseleave', () => {
+    el.classList.remove('hover');
+    hideTooltip();
+  });
+
+  // click opens link in new tab if exists
+  el.addEventListener('click', (ev) => {
+    // visual selected
+    regionEls.forEach(r=>r.classList.remove('selected'));
+    el.classList.add('selected');
+    if (data.link) {
+      window.open(data.link, '_blank', 'noopener');
+    } else {
+      alert(qname + " — no link provided.");
+    }
+  });
+
+  // keyboard support
+  el.setAttribute('tabindex','0');
+  el.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      el.click();
+    }
+  });
+});
+
+/* Populate right-side list for quick access */
+Object.keys(districtData).forEach(name => {
+  const d = districtData[name];
+  const item = document.createElement('div');
+  item.className = 'district-item';
+  item.innerHTML = `<div style="font-weight:600">${esc(name)}</div><div style="text-align:right"><div style="font-size:13px;color:#0f172a">${esc(String(d.candidates))}</div><div><button aria-label="Open ${esc(name)}" data-link="${esc(d.link)}">Open</button></div></div>`;
+  districtList.appendChild(item);
+
+  // button handler
+  const btn = item.querySelector('button');
+  btn.addEventListener('click', () => {
+    window.open(d.link, '_blank', 'noopener');
+  });
+});
+
+/* Optional: responsive keyboard hint */
+document.addEventListener('click', (e) => {
+  // clicking outside tooltip hides it
+  if (!e.target.closest('#svg-wrap') && !e.target.closest('#tooltip')) hideTooltip();
+});
+</script>
+</body>
+</html>
